@@ -1,4 +1,6 @@
+use std::mem;
 use std::sync::Arc;
+use wgpu::util::DeviceExt;
 use winit::{
     application::ApplicationHandler,
     event::{KeyEvent, WindowEvent},
@@ -6,126 +8,49 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
     window::Window,
 };
-use glam::{Mat4, Vec3};
-use wgpu::util::DeviceExt;
-
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-
-const VERTICES: &[Vertex] = &[
-    // Передняя часть, z = 1
-    Vertex {
-        position: [-1.0, -1.0, 1.0],
-        color: [1.0, 0.0, 0.0],
-    },
-    Vertex {
-        position: [1.0, -1.0, 1.0],
-        color: [0.0, 1.0, 0.0],
-    },
-    Vertex {
-        position: [1.0, 1.0, 1.0],
-        color: [0.0, 0.0, 1.0],
-    },
-    Vertex {
-        position: [-1.0, 1.0, 1.0],
-        color: [1.0, 1.0, 0.0],
-    },
-
-    // Задняя часть, z = -1
-    Vertex {
-        position: [-1.0, -1.0, -1.0],
-        color: [1.0, 0.0, 1.0],
-    },
-    Vertex {
-        position: [1.0, -1.0, -1.0],
-        color: [0.0, 1.0, 1.0],
-    },
-    Vertex {
-        position: [1.0, 1.0, -1.0],
-        color: [1.0, 1.0, 1.0],
-    },
-    Vertex {
-        position: [-1.0, 1.0, -1.0],
-        color: [0.2, 0.2, 0.2],
-    },
-];
-
-const INDICES: &[u16] = &[
-    // Передняя грань
-    0, 1, 2,
-    0, 2, 3,
-
-    // Правая грань
-    1, 5, 6,
-    1, 6, 2,
-
-    // Задняя грань
-    5, 4, 7,
-    5, 7, 6,
-
-    // Левая грань
-    4, 0, 3,
-    4, 3, 7,
-
-    // Верхняя грань
-    3, 2, 6,
-    3, 6, 7,
-
-    // Нижняя грань
-    4, 5, 1,
-    4, 1, 0,
-];
 
 #[repr(C)]
-#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct TransformUniform {
-    mvp: [[f32; 4]; 4],
-}
-
-fn create_mvp(width: u32, height: u32, angle: f32) -> [[f32; 4]; 4] {
-    let model =
-        Mat4::from_rotation_y(angle)
-        * Mat4::from_rotation_x(angle * 0.5);
-
-    let view = Mat4::look_at_rh(
-        Vec3::new(2.5, 2.0, 5.0),
-        Vec3::ZERO,
-        Vec3::Y,
-    );
-
-    let aspect = width as f32 / height.max(1) as f32;
-
-    let projection = Mat4::perspective_rh(
-        45.0_f32.to_radians(),
-        aspect,
-        0.1,
-        100.0,
-    );
-
-    (projection * view * model).to_cols_array_2d()
-}
-
-#[repr(C)]
-#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
     position: [f32; 3],
-    color: [f32, 3],
+    color: [f32; 3],
 }
 
 impl Vertex {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-        wgpu::vertex_attr_array![
-            0 => Float32x3,
-            1 => Float32x3
-        ];
-
-    fn layout() -> wgpu::VertexBufferLayout<'static> {
+    fn desc() -> wgpu::VertexBufferLayout<'static> {
         wgpu::VertexBufferLayout {
-            array_stride: mem::size_of::<Vertex>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &Self::ATTRIBUTES,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 0,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::size_of::<[f32; 3]>() as wgpu::BufferAddress,
+                    shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+            ],
         }
     }
 }
+
+const VERTICES: &[Vertex] = &[
+    Vertex {
+        position: [0.0, 0.5, 0.0],
+        color: [1.0, 0.0, 0.0],
+    },
+    Vertex {
+        position: [-0.5, -0.5, 0.0],
+        color: [0.0, 1.0, 0.0],
+    },
+    Vertex {
+        position: [0.5, -0.5, 0.0],
+        color: [0.0, 0.0, 1.0],
+    },
+];
 
 pub struct State {
     surface: wgpu::Surface<'static>,
@@ -136,6 +61,8 @@ pub struct State {
     window: Arc<Window>,
     clear_color: wgpu::Color,
     render_pipeline: wgpu::RenderPipeline,
+    vertex_buffer: wgpu::Buffer,
+    num_vertices: u32,
 }
 
 impl State {
@@ -194,6 +121,12 @@ impl State {
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
 
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Vertex Buffer"),
+            contents: bytemuck::cast_slice(VERTICES),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+
         let render_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Render Pipeline Layout"),
@@ -206,12 +139,11 @@ impl State {
             layout: Some(&render_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"), // 1.
-                buffers: &[],                 // 2.
+                entry_point: Some("vs_main"),
+                buffers: &[Vertex::desc()],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                // 3.
                 module: &shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
@@ -244,6 +176,8 @@ impl State {
             cache: None,
         });
 
+        let num_vertices = VERTICES.len() as u32;
+
         Ok(Self {
             surface,
             device,
@@ -258,6 +192,8 @@ impl State {
                 a: 1.0,
             },
             render_pipeline,
+            vertex_buffer,
+            num_vertices,
         })
     }
 
@@ -307,7 +243,8 @@ impl State {
             });
 
             render_pass.set_pipeline(&self.render_pipeline);
-            render_pass.draw(0..3, 0..1);
+            render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+            render_pass.draw(0..self.num_vertices, 0..1);
         }
 
         self.queue.submit(std::iter::once(encoder.finish()));
