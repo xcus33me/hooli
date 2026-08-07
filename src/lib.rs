@@ -6,6 +6,126 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
     window::Window,
 };
+use glam::{Mat4, Vec3};
+use wgpu::util::DeviceExt;
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+const VERTICES: &[Vertex] = &[
+    // Передняя часть, z = 1
+    Vertex {
+        position: [-1.0, -1.0, 1.0],
+        color: [1.0, 0.0, 0.0],
+    },
+    Vertex {
+        position: [1.0, -1.0, 1.0],
+        color: [0.0, 1.0, 0.0],
+    },
+    Vertex {
+        position: [1.0, 1.0, 1.0],
+        color: [0.0, 0.0, 1.0],
+    },
+    Vertex {
+        position: [-1.0, 1.0, 1.0],
+        color: [1.0, 1.0, 0.0],
+    },
+
+    // Задняя часть, z = -1
+    Vertex {
+        position: [-1.0, -1.0, -1.0],
+        color: [1.0, 0.0, 1.0],
+    },
+    Vertex {
+        position: [1.0, -1.0, -1.0],
+        color: [0.0, 1.0, 1.0],
+    },
+    Vertex {
+        position: [1.0, 1.0, -1.0],
+        color: [1.0, 1.0, 1.0],
+    },
+    Vertex {
+        position: [-1.0, 1.0, -1.0],
+        color: [0.2, 0.2, 0.2],
+    },
+];
+
+const INDICES: &[u16] = &[
+    // Передняя грань
+    0, 1, 2,
+    0, 2, 3,
+
+    // Правая грань
+    1, 5, 6,
+    1, 6, 2,
+
+    // Задняя грань
+    5, 4, 7,
+    5, 7, 6,
+
+    // Левая грань
+    4, 0, 3,
+    4, 3, 7,
+
+    // Верхняя грань
+    3, 2, 6,
+    3, 6, 7,
+
+    // Нижняя грань
+    4, 5, 1,
+    4, 1, 0,
+];
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct TransformUniform {
+    mvp: [[f32; 4]; 4],
+}
+
+fn create_mvp(width: u32, height: u32, angle: f32) -> [[f32; 4]; 4] {
+    let model =
+        Mat4::from_rotation_y(angle)
+        * Mat4::from_rotation_x(angle * 0.5);
+
+    let view = Mat4::look_at_rh(
+        Vec3::new(2.5, 2.0, 5.0),
+        Vec3::ZERO,
+        Vec3::Y,
+    );
+
+    let aspect = width as f32 / height.max(1) as f32;
+
+    let projection = Mat4::perspective_rh(
+        45.0_f32.to_radians(),
+        aspect,
+        0.1,
+        100.0,
+    );
+
+    (projection * view * model).to_cols_array_2d()
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    position: [f32; 3],
+    color: [f32, 3],
+}
+
+impl Vertex {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3
+        ];
+
+    fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: mem::size_of::<Vertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &Self::ATTRIBUTES,
+        }
+    }
+}
 
 pub struct State {
     surface: wgpu::Surface<'static>,
@@ -67,6 +187,8 @@ impl State {
             desired_maximum_frame_latency: 2,
         };
 
+        surface.configure(&device, &config);
+
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -127,7 +249,7 @@ impl State {
             device,
             queue,
             config,
-            is_surface_configured: false,
+            is_surface_configured: true,
             window,
             clear_color: wgpu::Color {
                 r: 0.1,
@@ -240,8 +362,8 @@ impl ApplicationHandler<State> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let window_attributes = Window::default_attributes()
             .with_blur(true)
-            .with_title("hooli")
-            .with_visible(true);
+            .with_title("hooli");
+        // .with_visible(true);
         let window = Arc::new(event_loop.create_window(window_attributes).unwrap());
         self.state = Some(pollster::block_on(State::new(window)).unwrap());
     }
