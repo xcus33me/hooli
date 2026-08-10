@@ -13,3 +13,8 @@ tracing = "0.1.41"
 tracing-subscriber = "0.3.19"
 wgpu = "26.0.1"
 winit = { version = "0.30.12", features = ["wayland"] }
+
+[dependencies.image]
+version = "0.24"
+default-features = false
+features = ["png", "jpeg"]
