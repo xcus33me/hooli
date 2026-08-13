@@ -9,6 +9,10 @@ use winit::{
     window::Window,
 };
 
+use model::Vertex;
+
+mod model;
+mod resources;
 mod texture;
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -470,7 +474,7 @@ impl State {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Vertex::desc(), InstanceRaw::desc()],
+                buffers: &[model::ModelVertex::desc(), InstanceRaw::desc()],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {

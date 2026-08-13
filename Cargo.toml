@@ -14,8 +14,14 @@ tracing = "0.1.41"
 tracing-subscriber = "0.3.19"
 wgpu = "26.0.1"
 winit = { version = "0.30.12", features = ["wayland"] }
+tobj = { version = "3.2", default-features = false, features = ["async"] }
 
 [dependencies.image]
 version = "0.24"
 default-features = false
 features = ["png", "jpeg"]
+
+[build-dependecies]
+anyhow = "1.0"
+fs_extra = "1.2"
+glob = "0.3"
